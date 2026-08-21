@@ -1,26 +1,44 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
-import { v4 as uuidv4 } from 'uuid';
-import { Notification as AppNotification } from '../types';
-import { storage } from '../utils/storage';
-import { shouldTriggerReminder, isOverdue } from '../utils/dateUtils';
-import { useTasks } from './TaskContext';
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  useCallback,
+  ReactNode,
+} from "react";
+import { v4 as uuidv4 } from "uuid";
+import { Notification as AppNotification } from "../types";
+import { storage } from "../utils/storage";
+import { shouldTriggerReminder, isOverdue } from "../utils/dateUtils";
+import { useTasks } from "./TaskContext";
 
 interface NotificationContextValue {
   notifications: AppNotification[];
   unreadCount: number;
-  addNotification: (taskId: string, taskTitle: string, message: string, type: 'reminder' | 'overdue') => void;
+  addNotification: (
+    taskId: string,
+    taskTitle: string,
+    message: string,
+    type: "reminder" | "overdue",
+  ) => void;
   markAsRead: (notificationId: string) => void;
   markAllAsRead: () => void;
   clearNotifications: () => void;
   requestPermission: () => Promise<boolean>;
-  permissionStatus: NotificationPermission | 'default';
+  permissionStatus: NotificationPermission | "default";
 }
 
-const NotificationContext = createContext<NotificationContextValue | undefined>(undefined);
+const NotificationContext = createContext<NotificationContextValue | undefined>(
+  undefined,
+);
 
-export const NotificationProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+export const NotificationProvider: React.FC<{ children: ReactNode }> = ({
+  children,
+}) => {
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
-  const [permissionStatus, setPermissionStatus] = useState<NotificationPermission | 'default'>('default');
+  const [permissionStatus, setPermissionStatus] = useState<
+    NotificationPermission | "default"
+  >("default");
   const { tasks, markReminderTriggered } = useTasks();
 
   // Load notifications from localStorage
@@ -29,7 +47,7 @@ export const NotificationProvider: React.FC<{ children: ReactNode }> = ({ childr
     setNotifications(stored);
 
     // Check notification permission
-    if ('Notification' in window) {
+    if ("Notification" in window) {
       setPermissionStatus(Notification.permission);
     }
   }, []);
@@ -39,48 +57,59 @@ export const NotificationProvider: React.FC<{ children: ReactNode }> = ({ childr
     storage.setNotifications(notifications);
   }, [notifications]);
 
-  const addNotification = useCallback((
-    taskId: string,
-    taskTitle: string,
-    message: string,
-    type: 'reminder' | 'overdue'
-  ) => {
-    const newNotification: AppNotification = {
-      id: uuidv4(),
-      taskId,
-      taskTitle,
-      message,
-      type,
-      read: false,
-      createdAt: new Date().toISOString(),
-    };
+  const addNotification = useCallback(
+    (
+      taskId: string,
+      taskTitle: string,
+      message: string,
+      type: "reminder" | "overdue",
+    ) => {
+      const newNotification: AppNotification = {
+        id: uuidv4(),
+        taskId,
+        taskTitle,
+        message,
+        type,
+        read: false,
+        createdAt: new Date().toISOString(),
+      };
 
-    setNotifications(prev => [newNotification, ...prev]);
+      setNotifications((prev) => [newNotification, ...prev]);
 
-    // Show browser notification if permitted
-    if ('Notification' in window && Notification.permission === 'granted') {
-      new Notification(taskTitle, {
-        body: message,
-        icon: '/vite.svg',
-        tag: taskId,
-      });
-    }
-  }, []);
+      // Show browser notification if permitted
+      if ("Notification" in window && Notification.permission === "granted") {
+        new Notification(taskTitle, {
+          body: message,
+          icon: "/vite.svg",
+          tag: taskId,
+        });
+      }
+    },
+    [],
+  );
 
   const markAsRead = (notificationId: string) => {
-    setNotifications(prev =>
-      prev.map(n => (n.id === notificationId ? { ...n, read: true } : n))
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === notificationId ? { ...n, read: true } : n)),
     );
   };
 
   const markAllAsRead = () => {
-    setNotifications(prev => prev.map(n => ({ ...n, read: true })));
+    if (typeof pendo !== "undefined") {
+      const unreadCount = notifications.filter((n) => !n.read).length;
+      pendo.track("all_notifications_marked_read", {
+        totalNotifications: notifications.length,
+        unreadCount,
+      });
+    }
+
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
   };
 
   const clearNotifications = () => {
-    if (typeof pendo !== 'undefined') {
-      const unreadCleared = notifications.filter(n => !n.read).length;
-      pendo.track('all_notifications_cleared', {
+    if (typeof pendo !== "undefined") {
+      const unreadCleared = notifications.filter((n) => !n.read).length;
+      pendo.track("all_notifications_cleared", {
         totalCleared: notifications.length,
         unreadCleared,
       });
@@ -90,59 +119,88 @@ export const NotificationProvider: React.FC<{ children: ReactNode }> = ({ childr
   };
 
   const requestPermission = async (): Promise<boolean> => {
-    if (!('Notification' in window)) {
+    if (!("Notification" in window)) {
+      if (typeof pendo !== "undefined") {
+        pendo.track("notification_permission_result", {
+          permissionResult: "unsupported",
+          browserSupportsNotifications: false,
+        });
+      }
       return false;
     }
 
     const permission = await Notification.requestPermission();
     setPermissionStatus(permission);
-    return permission === 'granted';
+
+    if (typeof pendo !== "undefined") {
+      pendo.track("notification_permission_result", {
+        permissionResult: permission,
+        browserSupportsNotifications: true,
+      });
+    }
+
+    return permission === "granted";
   };
 
   // Check for reminders every minute
   useEffect(() => {
     const checkReminders = () => {
-      tasks.forEach(task => {
-        if (task.status === 'pending') {
+      tasks.forEach((task) => {
+        if (task.status === "pending") {
           // Check for reminder
-          if (shouldTriggerReminder(task.dueDate, task.dueTime, task.reminder, task.reminderTriggered)) {
+          if (
+            shouldTriggerReminder(
+              task.dueDate,
+              task.dueTime,
+              task.reminder,
+              task.reminderTriggered,
+            )
+          ) {
             addNotification(
               task.id,
               task.title,
               `Reminder: Task "${task.title}" is due soon!`,
-              'reminder'
+              "reminder",
             );
             markReminderTriggered(task.id);
 
-            if (typeof pendo !== 'undefined') {
-              pendo.track('reminder_triggered', {
+            if (typeof pendo !== "undefined") {
+              pendo.track("reminder_triggered", {
                 taskId: task.id,
                 taskTitle: task.title.substring(0, 100),
                 reminderType: task.reminder,
-                notificationType: 'reminder',
-                browserNotificationShown: 'Notification' in window && Notification.permission === 'granted',
+                notificationType: "reminder",
+                browserNotificationShown:
+                  "Notification" in window &&
+                  Notification.permission === "granted",
               });
             }
           }
 
           // Check for overdue (only notify once per task per session)
-          if (isOverdue(task.dueDate, task.dueTime, task.status) && !task.reminderTriggered) {
+          if (
+            isOverdue(task.dueDate, task.dueTime, task.status) &&
+            !task.reminderTriggered
+          ) {
             const existingOverdueNotification = notifications.find(
-              n => n.taskId === task.id && n.type === 'overdue'
+              (n) => n.taskId === task.id && n.type === "overdue",
             );
             if (!existingOverdueNotification) {
               addNotification(
                 task.id,
                 task.title,
                 `Task "${task.title}" is overdue!`,
-                'overdue'
+                "overdue",
               );
 
-              if (typeof pendo !== 'undefined') {
+              if (typeof pendo !== "undefined") {
                 const daysOverdue = task.dueDate
-                  ? Math.floor((Date.now() - new Date(task.dueDate).getTime()) / (1000 * 60 * 60 * 24))
+                  ? Math.floor(
+                      (Date.now() - new Date(task.dueDate).getTime()) /
+                        (1000 * 60 * 60 * 24),
+                    )
                   : 0;
-                pendo.track('overdue_notification_triggered', {
+                pendo.track("overdue_notification_triggered", {
                   taskId: task.id,
                   taskTitle: task.title.substring(0, 100),
                   priority: task.priority,
@@ -165,7 +223,7 @@ export const NotificationProvider: React.FC<{ children: ReactNode }> = ({ childr
     return () => clearInterval(interval);
   }, [tasks, addNotification, markReminderTriggered, notifications]);
 
-  const unreadCount = notifications.filter(n => !n.read).length;
+  const unreadCount = notifications.filter((n) => !n.read).length;
 
   return (
     <NotificationContext.Provider
@@ -188,7 +246,9 @@ export const NotificationProvider: React.FC<{ children: ReactNode }> = ({ childr
 export const useNotifications = (): NotificationContextValue => {
   const context = useContext(NotificationContext);
   if (!context) {
-    throw new Error('useNotifications must be used within a NotificationProvider');
+    throw new Error(
+      "useNotifications must be used within a NotificationProvider",
+    );
   }
   return context;
 };
